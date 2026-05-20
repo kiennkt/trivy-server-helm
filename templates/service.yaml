@@ -1,0 +1,36 @@
+{{- if .Values.service.loadBalancer.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "trivy-server.name" . }}-lb
+  labels:
+    {{- include "trivy-server.labels" . | nindent 4 }}
+spec:
+  type: LoadBalancer
+  selector:
+    {{- include "trivy-server.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: trivy
+      port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.port }}
+      protocol: TCP
+{{- end }}
+---
+{{- if .Values.service.nodePort.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "trivy-server.name" . }}-nodeport
+  labels:
+    {{- include "trivy-server.labels" . | nindent 4 }}
+spec:
+  type: NodePort
+  selector:
+    {{- include "trivy-server.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: trivy
+      port: {{ .Values.service.port }}
+      targetPort: {{ .Values.service.port }}
+      nodePort: {{ .Values.service.nodePort.port }}
+      protocol: TCP
+{{- end }}

@@ -1,0 +1,41 @@
+replicaCount: 2
+
+image:
+  repository: aquasec/trivy
+  tag: ""  # defaults to appVersion in Chart.yaml
+  pullPolicy: IfNotPresent
+
+server:
+  # Token secure encryption
+  token: "kienkim"
+  cacheDir: /var/cache/trivy
+
+service:
+  port: 4954
+  loadBalancer:
+    enabled: true
+  nodePort:
+    enabled: true
+    port: 30954  # range 30000-32767
+
+persistence:
+  enabled: true
+  storageClassName: "seaweedfs-storage"  # change to your storage class
+  size: 2Gi
+  accessMode: ReadWriteMany
+
+dbUpdater:
+  # CronJob auto-update database when replicaCount > 1
+  enabled: true
+  schedule: "0 */12 * * *"  # every 12 hours
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 1Gi
+
+podAntiAffinity:
+  enabled: true  # Ensure pods are scheduled on different nodes for high availability

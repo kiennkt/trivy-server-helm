@@ -1,0 +1,6 @@
+apiVersion: v2
+name: trivy-server
+description: Trivy vulnerability scanner in server mode with shared RWX cache
+type: application
+version: 0.1.0
+appVersion: "0.70.0"

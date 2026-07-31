@@ -71,6 +71,9 @@ Không cần pull secret nếu package GHCR là public.
 | `global.imageRegistry` | `ghcr.io` | Registry mặc định cho Redis image |
 | `global.imagePullSecrets` | `[]` | Secret dùng để pull private image |
 | `trivy.replicaCount` | `2` | Số Trivy server |
+| `trivy.image.registry` | `ghcr.io` | Trivy image registry |
+| `trivy.image.repository` | `svtechnmaa/trivy` | Trivy image repository |
+| `trivy.image.tag` | `0.72.0` | Trivy image tag |
 | `trivy.trivy.serverToken` | `""` | Tắt xác thực token |
 | `trivy.trivy.cache.redis.ttl` | `24h` | TTL của shared cache |
 | `redis.replicaCount` | `1` | Số Redis pod |

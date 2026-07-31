@@ -1,41 +1,26 @@
-replicaCount: 2
+global:
+  imageRegistry: ghcr.io
+  imagePullSecrets: []
 
-image:
-  repository: aquasec/trivy
-  tag: ""  # defaults to appVersion in Chart.yaml
-  pullPolicy: IfNotPresent
+timezone: Asia/Ho_Chi_Minh
 
-server:
-  # Token secure encryption
-  token: "kienkim"
-  cacheDir: /var/cache/trivy
+trivy:
+  fullnameOverride: trivy-server
+  replicaCount: 2
+  trivy:
+    serverToken: ""
+    cache:
+      redis:
+        enabled: true
+        url: redis://trivy-server-redis:6379
+        ttl: 24h
 
-service:
-  port: 4954
-  loadBalancer:
-    enabled: true
-  nodePort:
-    enabled: true
-    port: 30954  # range 30000-32767
-
-persistence:
-  enabled: true
-  storageClassName: "seaweedfs-storage"  # change to your storage class
-  size: 2Gi
-  accessMode: ReadWriteMany
-
-dbUpdater:
-  # CronJob auto-update database when replicaCount > 1
-  enabled: true
-  schedule: "0 */12 * * *"  # every 12 hours
-
-resources:
-  requests:
-    cpu: 200m
-    memory: 512Mi
-  limits:
-    cpu: 1000m
-    memory: 1Gi
-
-podAntiAffinity:
-  enabled: true  # Ensure pods are scheduled on different nodes for high availability
+redis:
+  replicaCount: 1
+  image:
+    repository: svtechnmaa/redis
+    tag: "7.2.3"
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 6379

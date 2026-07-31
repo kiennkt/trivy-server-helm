@@ -1,64 +1,112 @@
-# trivy-server Helm Chart
+# Trivy Server Helm Chart
 
-Trivy vulnerability scanner chạy ở chế độ server, hỗ trợ multi-pod HA với shared DB cache qua RWX PVC.
+Wrapper chart triển khai Trivy server chính thức cùng một Redis standalone dùng làm shared cache cho nhiều Trivy replica.
 
 ## Kiến trúc
 
+```text
+Trivy clients
+      |
+      v
+Service trivy-server:4954
+      |
+  +---+---+
+  |       |
+Trivy-0 Trivy-1
+  \       /
+   \     /
+Service trivy-server-redis:6379
+      |
+Redis Deployment (1 replica, ephemeral)
 ```
-GitHub Runners
-      │
-      ▼
-K8s Service (LoadBalancer :4954)
-      │
-      ├── Trivy Pod 1 ──┐
-      ├── Trivy Pod 2 ──┼── PVC (RWX) /var/cache/trivy
-      └── Trivy Pod N ──┘        ▲
-                                 │
-                         CronJob (mỗi 12h)
-                         download-db-only
-```
 
-- **Pods**: chạy `--skip-db-update`, chỉ đọc DB từ shared PVC
-- **CronJob**: người duy nhất write DB vào PVC, tránh race condition
+Vulnerability DB nằm trong PVC riêng của từng Trivy pod. Redis chỉ giữ cache kết quả/layer dùng chung.
 
-## Prerequisites
+## Thành phần
 
-- StorageClass hỗ trợ `ReadWriteMany` (SeaweedFS CSI, NFS, CephFS)
-- LoadBalancer controller (MetalLB hoặc cloud LB)
+| Thành phần | Phiên bản |
+|---|---:|
+| Trivy chart | `0.24.0` |
+| Trivy | `0.72.0` |
+| Common library chart | `1.4.3` |
+| Redis image | `ghcr.io/svtechnmaa/redis:7.2.3` |
+
+Redis được render trực tiếp bằng `Deployment + Service`, không dùng Redis subchart.
 
 ## Cài đặt
 
 ```bash
-# Lần đầu — cần download DB trước khi pods nhận traffic
-helm install trivy-server . \
-  --set server.token="your-secret-token" \
-  --set persistence.storageClassName="your-rwx-storageclass"
+helm dependency build .
 
-# Trigger job update DB ngay (không chờ 12h)
-kubectl create job --from=cronjob/trivy-server-db-updater trivy-db-init
-kubectl wait --for=condition=complete job/trivy-db-init --timeout=300s
+helm upgrade --install trivy-server . \
+  --namespace trivy \
+  --create-namespace
 ```
 
-## Dùng từ GitHub Actions runner
+## GHCR private
+
+Nếu Redis image là private:
+
+```bash
+kubectl -n trivy create secret docker-registry ghcr-pull-secret \
+  --docker-server=ghcr.io \
+  --docker-username=svtechnmaa \
+  --docker-password="$GHCR_TOKEN"
+```
+
+Khai báo pull secret:
+
+```yaml
+global:
+  imagePullSecrets:
+    - ghcr-pull-secret
+```
+
+Không cần pull secret nếu package GHCR là public.
+
+## Values chính
+
+| Key | Mặc định | Ý nghĩa |
+|---|---:|---|
+| `global.imageRegistry` | `ghcr.io` | Registry mặc định cho Redis image |
+| `global.imagePullSecrets` | `[]` | Secret dùng để pull private image |
+| `trivy.replicaCount` | `2` | Số Trivy server |
+| `trivy.trivy.serverToken` | `""` | Tắt xác thực token |
+| `trivy.trivy.cache.redis.ttl` | `24h` | TTL của shared cache |
+| `redis.replicaCount` | `1` | Số Redis pod |
+| `redis.image.repository` | `svtechnmaa/redis` | Redis image repository |
+| `redis.image.tag` | `7.2.3` | Redis image tag |
+| `redis.service.port` | `6379` | Redis Service port |
+
+Các value khác của Trivy chart vẫn được override dưới nhánh `trivy.*`.
+
+Trivy Service mặc định là `ClusterIP` và không sử dụng token. Chỉ nên dùng cấu hình này trong cluster nội bộ đáng tin cậy; không expose Service bằng LoadBalancer, NodePort hoặc Ingress.
+
+## Redis
+
+Redis hiện được thiết kế như cache ephemeral:
+
+- Một `Deployment` replica.
+- `ClusterIP` Service, không expose ra ngoài cluster.
+- Không PVC hoặc AOF persistence.
+- Không password.
+- Không ConfigMap.
+- Không NetworkPolicy.
+- Readiness và liveness probe dùng `redis-cli ping`.
+
+Khi Redis pod restart, cache bị mất và được xây dựng lại. Vulnerability DB của Trivy không bị ảnh hưởng. Trong cluster không trusted, nên bổ sung authentication hoặc NetworkPolicy.
+
+## Kiểm tra
+
+```bash
+helm lint .
+helm template trivy-server . --namespace trivy
+```
+
+Test Trivy:
 
 ```bash
 trivy image \
-  --server http://<LoadBalancer-IP>:4954 \
-  --token "your-secret-token" \
-  --skip-db-update \
-  myimage:tag
+  --server http://trivy-server.trivy.svc:4954 \
+  alpine:3.22
 ```
-
-## Values quan trọng
-
-| Key | Default | Mô tả |
-|-----|---------|-------|
-| `replicaCount` | `2` | Số pods. Set `1` nếu chưa có RWX storage |
-| `server.token` | `change-me` | **Phải đổi** trước khi deploy |
-| `persistence.storageClassName` | `seaweedfs-sc` | StorageClass RWX của bạn |
-| `dbUpdater.schedule` | `0 */12 * * *` | Tần suất update DB |
-| `podAntiAffinity.enabled` | `true` | Đẩy pods ra các nodes khác nhau |
-
-## Lưu ý: single replica
-
-Nếu set `replicaCount: 1`, CronJob sẽ **không** được tạo và pods sẽ **không** có `--skip-db-update` — DB tự update khi nhận scan request như bare-metal service.
